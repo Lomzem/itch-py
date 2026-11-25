@@ -94,7 +94,14 @@ print(state.on)  # The Channels that are on.
 rig.apply(state)  # Restore the saved state.
 ```
 
-Channel 1 is the rightmost bit. `ch(1, 2)` is `0x0003`.
+You can also pass integers directly to `apply()`. Channel 1 is the rightmost bit, so `ch(1, 2)` is `0x0003`:
+
+```python
+rig.apply(0x3)  # Turn Channels 1 and 2 on. Turn all others off.
+rig.apply(0b10001)  # Turn Channels 1 and 5 on. Turn all others off.
+rig.apply(0x0300, mask=0x0F00)  # Change only Channels 9 to 12: 9 and 10 on, 11 and 12 off.
+```
+
 States must be integers from `0x0000` to `0xFFFF`. A mask cannot be zero.
 
 ## Use a Profile
