@@ -15,7 +15,7 @@ from itch._errors import (
     RigNotFoundError,
     StorageFaultError,
 )
-from itch._profile import Encoding, Profile, alias, field
+from itch._profile import Encoding, Profile, X, alias, field, group
 from itch._rig import ChannelState, Rig, RigLock, ch, list_rigs
 from itch._status import AddressMode, Link, Status
 
@@ -41,8 +41,10 @@ __all__ = [
     "RigNotFoundError",
     "Status",
     "StorageFaultError",
+    "X",
     "alias",
     "ch",
     "field",
+    "group",
     "list_rigs",
 ]

@@ -16,12 +16,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "docs")]
 
+from acme_sync import AcmeSync  # noqa: E402
 from conftest import RunningSim  # noqa: E402
 from itch_release import TAG, fetch  # noqa: E402
 from profile_template import AcmeWidget  # noqa: E402
 
 import itch  # noqa: E402
-from itch import BatchConflictError, Rig, ch  # noqa: E402
+from itch import BatchConflictError, ItchError, Rig, ch  # noqa: E402
 
 
 def doctor(url: str) -> None:
@@ -83,6 +84,44 @@ def profiles(url: str) -> None:
         assert observer.resolution.get() == "720p"
         assert observer.standby.get() == "enabled"
         print("RECONNECT", observer.resolution.get(), observer.standby.get())
+    with Rig.connect(url, AcmeSync) as sync:
+        print("ACTION sync.clear_all(); sync.outputs.set('1080p23.98')")
+        sync.clear_all()
+        sync.outputs.set("1080p23.98")
+        assert sync.get_all() == 0x0043
+        print("ACTION sync.outputs_5_6.set('ntsc_bars')")
+        sync.outputs_5_6.set("ntsc_bars")
+        print("RESULT", sync, sync.get_all())
+        assert sync.get_all() == 0x0045
+        assert sync.outputs_1_4.get() == "1080p23.98"
+        assert sync.outputs_5_6.get() == "ntsc_bars"
+        print("ACTION sync.outputs.get() -> ItchError")
+        try:
+            sync.outputs.get()
+        except ItchError as error:
+            refusal = str(error)
+            print("REFUSED", refusal)
+        else:
+            raise AssertionError("A group read a Value its Fields don't share")
+        assert "disagree" in refusal
+        print(
+            "ACTION sync.apply(outputs_1_4='1080p23.98', outputs_5_6='pal') -> BatchConflictError"
+        )
+        try:
+            sync.apply(outputs_1_4="1080p23.98", outputs_5_6="pal")
+        except BatchConflictError as error:
+            print("REFUSED", error)
+        else:
+            raise AssertionError("Conflicting copies were accepted")
+        assert sync.get_all() == 0x0045
+        print("ACTION sync.apply(outputs='1080i50', audio='tone')")
+        sync.apply(outputs="1080i50", audio="tone")
+        print("RESULT", sync, sync.get_all())
+        assert sync.get_all() == 0x000F
+    with Rig.connect(url, AcmeSync, lock=False) as observer_sync:
+        assert observer_sync.outputs.get() == "1080i50"
+        assert observer_sync.audio.get() == "tone"
+        print("RECONNECT", observer_sync.outputs.get(), observer_sync.audio.get())
 
 
 def locks(url: str) -> None:

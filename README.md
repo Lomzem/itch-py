@@ -128,14 +128,14 @@ with Rig.connect(profile=AcmeWidget) as dut:
     dut.apply(resolution="720p")
 ```
 
-Each Value lists one position for each Channel in its Field, in `channels` order: 1 for on, 0 for off.
+Each Value lists one position for each Channel in its Field, in `channels` order: 1 for on, 0 for off, or `X` for a Channel the Value doesn't care about.
 `dut.apply()` checks all named Fields before it changes their Channels in one write.
 Invalid Values or conflicting Fields leave all Channels unchanged.
 
 The DUT also has the Rig's Channel commands.
 Use `dut.rig` for Rig settings, such as `dut.rig.set_label("bench3")`.
 
-See the [Profile guide](docs/writing-profiles.md) for Aliases, Encodings and editor completion.
+See the [Profile guide](docs/writing-profiles.md) for Aliases, Encodings, `X`, `.on()`, `group()` and editor completion.
 Start your own Profile with the [template](docs/profile_template.py).
 
 ## Share a Rig
@@ -215,6 +215,12 @@ Use the matching firmware or simulator release:
 | v0.2.0 | v0.3.0 |
 | v0.1.1 | v0.1.1 |
 | v0.1.0 | v0.1.0 |
+
+The next release adds three Profile features.
+`X` marks a Channel a Value doesn't care about.
+`.on()` copies a Field's Values onto other Channels.
+`group()` sets and reads several Fields with the same Values as one.
+`Encoding.positions` can now contain `X`, so update any script that treats each position as an `int`.
 
 v0.4.0 changes Profile positions to numeric lists: use `1` for on and `0` for off.
 `Encoding.positions` also returns numbers. See [Updating an existing Profile](docs/writing-profiles.md#updating-an-existing-profile).

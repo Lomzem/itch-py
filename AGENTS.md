@@ -25,8 +25,9 @@ For simulator-backed Python and CLI user journeys, use
 
 | Contract | Enforcement |
 | --- | --- |
-| Validated Profile Channels and compiled Encodings stay consistent after the caller edits its input list. | `Field._check()` snapshots Channels; `test_mutating_a_declarations_channels_cannot_change_its_encodings`. |
-| Profile batch writes and display see the same inherited Fields as Python attribute lookup. | `Profile.__init_subclass__()` derives Fields from the full MRO; `test_fields_from_every_profile_base_support_apply_and_printing`. |
+| Validated Profile Channels and compiled Encodings stay consistent after the caller edits its input lists, including for a later `.on()` copy. | `Field.__init__()` snapshots Channels and Values; `test_mutating_a_declarations_inputs_cannot_change_its_encodings`. |
+| Profile batch writes, groups and display see the same inherited controls as Python attribute lookup, and overridden group members or reused descriptors fail at load time. | `Profile.__init_subclass__()` resolves `_controls`/`_fields` across the full MRO, re-checks group member identity, and rejects descriptor reuse; `test_fields_from_every_profile_base_support_apply_and_printing`, `test_copies_and_groups_from_every_profile_base_follow_python_lookup`, `test_a_group_must_be_declared_again_when_a_subclass_replaces_a_member`, `test_reusing_a_field_in_another_profile_keeps_the_original_name`. |
+| `group()` rejects single-Field and mixed-Value calls in editors as well as at Profile load time. | Invariant `V` on `_Control[V]` and two-argument `group()` typing in `src/itch/_profile.py`; `tests/check_profile_types.py` under `uv run pyright`. |
 
 ## Repository split
 

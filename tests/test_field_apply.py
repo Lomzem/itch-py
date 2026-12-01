@@ -1,9 +1,11 @@
 """Apply Field settings through a connected DUT, with atomic validation and Mask writes."""
 
+import re
 from collections.abc import Callable
 from typing import cast
 
 import pytest
+from acme_sync import AcmeSync
 from acme_widget import AcmeWidget
 from scripted_rig import channel_writes, granting_writes
 
@@ -160,4 +162,82 @@ def test_field_apply_names_the_first_conflicting_channel_and_who_set_it() -> Non
         pytest.raises(BatchConflictError, match=message),
     ):
         dut.apply(left="low", right="low", both="up")
+    assert channel_writes(peer) == []
+
+
+@pytest.mark.parametrize(
+    ("settings", "write"),
+    [
+        pytest.param(
+            {"outputs_1_4": "1080p23.98", "outputs_5_6": "ntsc_bars"},
+            (0x00FF, 0x0045),
+            id="x-takes-the-other-fields-position",
+        ),
+        pytest.param(
+            {"outputs": "1080p23.98", "audio": "tone"}, (0x00FF, 0x0047), id="group-and-field"
+        ),
+        pytest.param(
+            {"outputs": "1080p23.98", "outputs_1_4": "1080p23.98"},
+            (0x00FB, 0x0043),
+            id="group-and-agreeing-member",
+        ),
+    ],
+)
+def test_field_apply_merges_x_channels_and_groups_into_one_write(
+    settings: dict[str, str], write: tuple[int, int]
+) -> None:
+    with granting_writes() as peer, Rig.connect(peer.url, AcmeSync) as dut:
+        cast(Callable[..., None], dut.apply)(**settings)
+    assert channel_writes(peer) == [write]
+
+
+def test_field_apply_accepts_a_group_encoding() -> None:
+    with granting_writes() as peer, Rig.connect(peer.url, AcmeSync) as dut:
+        dut.apply(outputs=dut.outputs.encodings("1080i50")[1], audio="tone")
+    assert channel_writes(peer) == [(0x00FF, 0x002F)]
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        pytest.param(
+            {"outputs_1_4": "1080p23.98", "outputs_5_6": "pal"},
+            'CH4: outputs_1_4="1080p23.98" needs off, but outputs_5_6="pal" needs on.',
+            id="copies-disagree",
+        ),
+        pytest.param(
+            {"outputs_1_4": "ntsc", "audio": "tone"},
+            'CH3: outputs_1_4="ntsc" needs off, but audio="tone" needs on.',
+            id="field-disagrees",
+        ),
+        pytest.param(
+            {"outputs": "1080p23.98", "outputs_5_6": "ntsc"},
+            'CH2: outputs="1080p23.98" needs on, but outputs_5_6="ntsc" needs off.',
+            id="group-and-member-disagree",
+        ),
+    ],
+)
+def test_field_apply_rejects_a_group_or_copy_conflict_without_writing(
+    settings: dict[str, str], message: str
+) -> None:
+    with (
+        granting_writes() as peer,
+        Rig.connect(peer.url, AcmeSync) as dut,
+        pytest.raises(BatchConflictError, match=f"^{re.escape(message)} "),
+    ):
+        cast(Callable[..., None], dut.apply)(**settings)
+    assert channel_writes(peer) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "target"), [("outputs_1_4", "outputs"), ("outputs", "outputs_1_4")]
+)
+def test_field_apply_rejects_an_encoding_of_a_group_member_or_its_group(
+    source: str, target: str
+) -> None:
+    with granting_writes() as peer, Rig.connect(peer.url, AcmeSync) as dut:
+        encoding = getattr(dut, source).encodings("ntsc")[0]
+        message = rf"^{target}: .* is an Encoding of {source}, not {target}\.$"
+        with pytest.raises(ValueError, match=message):
+            dut.apply(**{target: encoding})
     assert channel_writes(peer) == []
