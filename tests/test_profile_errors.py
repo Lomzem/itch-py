@@ -1,11 +1,12 @@
 """Profile mistakes are reported in plain English when the Profile is defined."""
 
 import re
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 import pytest
 
-from itch import ItchError, Profile, ProfileError, alias, field
+from itch import ItchError, Profile, ProfileError, X, alias, field, group
 
 
 def define(channels: Any, values: Any) -> type[Profile]:
@@ -155,6 +156,49 @@ def define(channels: Any, values: Any) -> type[Profile]:
             'Widget.mode: alias "movie" points to "film", which is itself an alias. '
             'Point it at a Value, such as "cinema".',
         ),
+        (
+            [4, 5],
+            {"cinema": [0, 0], "movie": alias(cast(Any, ["cinema"]))},
+            "Widget.mode: alias \"movie\" should name one Value in quotes, not ['cinema'].",
+        ),
+        (
+            [4, 5],
+            {"auto": [X, X]},
+            'Widget.mode: "auto" has X for every Channel. Set at least one Channel to 1 or 0.',
+        ),
+        (
+            [4, 5],
+            {"sd": [0, X], "hd": [1, X]},
+            "Widget.mode: CH5 is X in every Value. Remove CH5 from channels, or use it in at "
+            "least one Value.",
+        ),
+        (
+            [4, 5],
+            {"sd": [0, X], "hd": [X, 1]},
+            'Widget.mode: "sd" ([0, X]) and "hd" ([X, 1]) overlap: both match [0, 1]. '
+            "Make their positions differ on at least one Channel.",
+        ),
+        (
+            [4, 5],
+            {"sd": [[0, X], [0, 1]]},
+            'Widget.mode: "sd" Encoding 1 ([0, X]) and "sd" Encoding 2 ([0, 1]) overlap: both '
+            "match [0, 1]. Remove the redundant Encoding.",
+        ),
+        (
+            [4, 5, 6],
+            {"sd": [[0, X, 1], [0, 1, X]]},
+            'Widget.mode: "sd" Encoding 1 ([0, X, 1]) and "sd" Encoding 2 ([0, 1, X]) overlap: '
+            "both match [0, 1, 1]. Make their positions differ on at least one Channel.",
+        ),
+        *[
+            (
+                [4, 5],
+                {"auto": [1, position]},
+                f'Widget.mode: "auto" has {shown} for CH5. For a Channel this Value doesn\'t care '
+                "about, write X without quotes, imported with `from itch import X`.",
+            )
+            for position, shown in [("X", '"X"'), ("x", '"x"'), (None, "None")]
+        ],
     ],
 )
 def test_a_mistake_raises_a_plain_profile_error(channels: Any, values: Any, message: str) -> None:
@@ -241,3 +285,233 @@ def test_rig_administration_names_remain_available_for_fields() -> None:
 
     assert Widget.status.name == "status"
     assert Widget.label.name == "label"
+
+
+def test_a_malformed_position_whose_equality_raises_still_gives_profile_error() -> None:
+    class RaisingStr(str):
+        def __eq__(self, other: object) -> bool:
+            raise ValueError("ambiguous truth value")
+
+    with pytest.raises(
+        ProfileError,
+        match=r'^Widget\.mode: "auto" has "X" for CH5\. Use 1 for on or 0 for off\.$',
+    ):
+        define([4, 5], {"auto": [1, RaisingStr("X")]})
+
+
+def test_a_self_referential_encoding_list_raises_profile_error() -> None:
+    cycle: list[Any] = []
+    cycle.append(cycle)
+    with pytest.raises(
+        ProfileError, match=r'^Widget\.mode: "auto" has .* for CH4\. Use 1 for on or 0 for off\.$'
+    ):
+        define([4], {"auto": cycle})
+
+
+def test_a_copy_checks_its_own_channels() -> None:
+    left = field([1, 2], {"off": [0, 0], "on": [1, 1]})
+    with pytest.raises(ProfileError) as raised:
+        type("Widget", (Profile,), {"left": left, "right": left.on(channels=[3])})
+
+    assert str(raised.value) == (
+        "Widget.right: left.on() needs 2 Channels, one for each of left's (CH1, CH2), "
+        "but got 1 Channel (CH3)."
+    )
+
+
+class Elsewhere(Profile):
+    left = field([1], {"off": [0], "on": [1]})
+
+
+def _fields(**values: Any) -> dict[str, Any]:
+    """New `left` on CH1 and CH2, and `right` on CH3 and CH4, unless `values` gives others."""
+    same = {"off": [0, 0], "on": [1, 1]}
+    return {
+        "left": field([1, 2], values.get("left", same)),
+        "right": field(values.get("right_channels", [3, 4]), values.get("right", same)),
+    }
+
+
+def _with(
+    make_group: Callable[[Any, Any], dict[str, Any]], **values: Any
+) -> Callable[[], dict[str, Any]]:
+    """A builder for a fresh Profile namespace per test run."""
+
+    def build() -> dict[str, Any]:
+        fields = _fields(**values)
+        return {**fields, **make_group(fields["left"], fields["right"])}
+
+    return build
+
+
+_make = cast(Any, group)
+
+_GROUP_MISTAKES: dict[str, tuple[Callable[[], dict[str, Any]], str]] = {
+    "one-field": (
+        _with(lambda left, right: {"both": _make(left)}),
+        "Widget.both: group() has 1 Field. Give it two or more Fields that have the same Values.",
+    ),
+    "nested-group": (
+        _with(lambda left, right: {"pair": (p := _make(left, right)), "both": _make(p, left)}),
+        "Widget.both: group() takes Fields, not another group. List the Fields instead.",
+    ),
+    "not-a-field": (
+        _with(lambda left, right: {"both": _make(left, "right")}),
+        "Widget.both: group() takes Fields, not 'right'.",
+    ),
+    "listed-twice": (
+        _with(lambda left, right: {"both": _make(left, left)}),
+        "Widget.both: left is listed twice in group().",
+    ),
+    "undeclared-field": (
+        _with(lambda left, right: {"both": _make(left, field([5], {"off": [0], "on": [1]}))}),
+        "Widget.both: group() takes Fields declared on the Profile. Declare each Field as its "
+        "own attribute, then list them by name.",
+    ),
+    "another-profiles-field": (
+        _with(lambda left, right: {"both": _make(left, Elsewhere.left)}),
+        "Widget.both: group() includes Elsewhere.left, which isn't a Field of Widget. Group "
+        "only Fields that Widget declares or inherits.",
+    ),
+    "different-values": (
+        _with(
+            lambda left, right: {"both": _make(left, right)},
+            right={"off": [0, 0], "high": [1, 1]},
+        ),
+        'Widget.both: "on" is a Value of left but not of right. Fields in a group need the '
+        "same Values.",
+    ),
+    "empty-value-only-on-left": (
+        _with(
+            lambda left, right: {"both": _make(left, right)},
+            left={"": [0, 0], "on": [1, 1]},
+            right={"off": [0, 0], "on": [1, 1]},
+        ),
+        'Widget.both: "" is a Value of left but not of right. Fields in a group need the '
+        "same Values.",
+    ),
+    "empty-value-only-on-right": (
+        _with(
+            lambda left, right: {"both": _make(left, right)},
+            left={"off": [0, 0], "on": [1, 1]},
+            right={"off": [0, 0], "on": [1, 1], "": [1, 0]},
+        ),
+        'Widget.both: "" is a Value of right but not of left. Fields in a group need the '
+        "same Values.",
+    ),
+    "missing-alias": (
+        _with(
+            lambda left, right: {"both": _make(left, right)},
+            left={"off": [0, 0], "on": [1, 1], "up": alias("on")},
+        ),
+        'Widget.both: left has "up": alias("on"), but right has no alias "up". Fields in a '
+        "group need the same aliases.",
+    ),
+    "alias-different-target": (
+        _with(
+            lambda left, right: {"both": _make(left, right)},
+            left={"off": [0, 0], "on": [1, 1], "up": alias("on")},
+            right={"off": [0, 0], "on": [1, 1], "up": alias("off")},
+        ),
+        'Widget.both: left has "up": alias("on"), but right has "up": alias("off"). Fields in a '
+        "group need the same aliases.",
+    ),
+    "different-encoding-counts": (
+        _with(
+            lambda left, right: {"both": _make(left, right)},
+            right={"off": [0, 0], "on": [[1, 1], [1, 0]]},
+        ),
+        'Widget.both: "on" has 1 Encoding in left, but 2 Encodings in right. Fields in a '
+        "group need the same Encodings for each Value.",
+    ),
+    "shared-channel-conflict": (
+        _with(
+            lambda left, right: {"both": _make(left, right)},
+            right_channels=[2, 3],
+            right={"off": [1, 0], "on": [1, 1]},
+        ),
+        'Widget.both: "off" needs CH2 off in left, but on in right. Fields in a group must '
+        "agree on the Channels they share.",
+    ),
+    "reserved-name": (
+        _with(lambda left, right: {"set": _make(left, right)}),
+        "Widget.set: FieldGroup `set` clashes with a DUT method; give it another name.",
+    ),
+    "underscore-name": (
+        _with(lambda left, right: {"_both": _make(left, right)}),
+        "Widget._both: FieldGroup `_both` starts with `_`, which a DUT keeps for itself; give "
+        "it another name.",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("build_namespace", "message"),
+    [pytest.param(fn, message, id=name) for name, (fn, message) in _GROUP_MISTAKES.items()],
+)
+def test_a_group_mistake_raises_a_plain_profile_error(
+    build_namespace: Callable[[], dict[str, Any]], message: str
+) -> None:
+    with pytest.raises(ProfileError, match=f"^{re.escape(message)}$"):
+        type("Widget", (Profile,), build_namespace())
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        pytest.param(lambda: field([5], {"off": [0], "on": [1]}), id="new-field"),
+        pytest.param(lambda: None, id="non-field"),
+    ],
+)
+def test_a_group_must_be_declared_again_when_a_subclass_replaces_a_member(
+    replacement: Callable[[], object],
+) -> None:
+    class Banks(Profile):
+        left = field([1], {"off": [0], "on": [1]})
+        right = left.on(channels=[2])
+        both = group(left, right)
+
+    with pytest.raises(ProfileError) as raised:
+        type("Wider", (Banks,), {"left": replacement()})
+
+    assert str(raised.value) == (
+        "Wider.both: group() includes Banks.left, but Wider.left replaces it. "
+        "Declare both = group(...) again in Wider."
+    )
+
+
+def test_a_field_assigned_to_a_second_name_points_to_on() -> None:
+    left = field([1], {"off": [0], "on": [1]})
+    with pytest.raises(ProfileError) as raised:
+        type("Widget", (Profile,), {"left": left, "right": left})
+
+    assert str(raised.value) == (
+        "Widget.right is the Field Widget.left. Give right its own field(), or use "
+        "left.on(channels=[...]) for the same Values on other Channels."
+    )
+
+
+def test_a_group_assigned_to_a_second_name_is_rejected() -> None:
+    left = field([1], {"off": [0], "on": [1]})
+    right = left.on(channels=[2])
+    both = group(left, right)
+    with pytest.raises(ProfileError) as raised:
+        type("Widget", (Profile,), {"left": left, "right": right, "both": both, "all": both})
+
+    assert str(raised.value) == (
+        "Widget.all is the FieldGroup Widget.both. Give all its own group()."
+    )
+
+
+def test_reusing_a_field_in_another_profile_keeps_the_original_name() -> None:
+    class Widget(Profile):
+        mode = field([1], {"off": [0], "on": [1]})
+
+    with pytest.raises(ProfileError) as raised:
+        type("Other", (Profile,), {"picture": Widget.mode})
+
+    assert str(raised.value) == (
+        "Other.picture is the Field Widget.mode. Give picture its own field(), or use "
+        "Widget.mode.on(channels=[...]) for the same Values on other Channels."
+    )
+    assert Widget.mode.name == "mode"

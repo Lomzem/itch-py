@@ -10,6 +10,8 @@ Profile positions now use integers. Replace `"on"` with `1` and `"off"` with `0`
 
 `Encoding.positions` also returns numeric lists, such as `[1, 0]`. Update any script that compares those positions with strings. Calls such as `dut.resolution.set("1080p")` keep the same form.
 
+A position in `Encoding.positions` can now also be `X`, for a Channel the Value doesn't care about. A script that adds up positions or treats each one as an `int` must handle `X`. See [A switch a Value doesn't care about](#a-switch-a-value-doesnt-care-about).
+
 ## Before you start
 
 You need:
@@ -57,7 +59,7 @@ Keep the indentation, the commas at the end of each line, and the brackets as th
 
 ### On and off
 
-`1` is the DIP switch's **ON** position: on most switches that is pushed to the right, or towards the side marked `1` or `ON`. `0` is the other side. If the DUT's table writes `ON`/`OFF`, write `ON` as `1` and `OFF` as `0`. Only the numbers `1` and `0` are accepted: not `"on"`, `True` or `2`.
+`1` is the DIP switch's **ON** position: on most switches that is pushed to the right, or towards the side marked `1` or `ON`. `0` is the other side. If the DUT's table writes `ON`/`OFF`, write `ON` as `1` and `OFF` as `0`. Only the numbers `1` and `0` are accepted: not `"on"`, `True` or `2`. The one other position is `X`, for a switch a Value doesn't care about ([see below](#a-switch-a-value-doesnt-care-about)).
 
 The Rig doesn't care which way the switch is drawn in the manual. If the DUT behaves the opposite of what you expect, check the switch table's ON side before changing the Profile.
 
@@ -139,6 +141,13 @@ Common ones:
 | `the Value "720p" is listed twice` | See [A Value listed twice](#a-value-listed-twice). |
 | `the Value name 720 needs quotes` | Write `"720"`, not `720`. |
 | ``Field `set` clashes with a DUT method`` | Rename the Field. See [Names a Field can't have](#names-a-field-cant-have). |
+| `has "X" for CH2` | Write `X` without quotes, and add it to the import line. |
+| `has X for every Channel` | A Value must set at least one Channel to `1` or `0`. |
+| `CH5 is X in every Value` | No Value uses CH5. Remove it from `channels`, or fix the Value that should use it. |
+| `overlap: both match [0, 1]` | Some switch positions match two Encodings. Make them differ on at least one Channel that neither has as `X`. |
+| `"on" is a Value of left but not of right` | Fields in a `group()` need the same Values. Make the second Field with `.on()`. |
+| `needs CH2 off in left, but on in right` | Two Fields in a `group()` share CH2 with different positions. Group Fields that agree, or stop sharing the Channel. |
+| `Wider.left replaces it` | A subclass replaced a Field of a group. Declare the group again in the subclass. |
 
 ## Use it in a script
 
@@ -168,13 +177,13 @@ Both styles work the same. Disconnecting releases the Rig's Lock, so a colleague
 
 - `dut.<field>.set("<value>")` changes a setting. In VS Code, type `set("` and the Values appear in a list; a misspelt one is underlined in red.
 - `dut.<field>.get()` reads the setting back.
-- `print(dut)` shows every Field's current Value on one line, handy for a test log. A Field whose Channels match none of its Values shows its positions and `(no Value)`.
+- `print(dut)` shows every Field's current Value on one line, handy for a test log. A Field whose Channels match none of its Values shows its positions and `(no Value)`. A [group](#set-several-fields-as-one) isn't shown, since its Fields are.
 
 The DUT also drives Channels by number, with the same calls as a Rig: `dut.set(1, 5)`, `dut.clear(3)`, `dut.get(3)`, `dut.get_all()` and the rest (see the README's [Set and read Channels](../README.md#set-and-read-channels)). The Rig itself is `dut.rig`, for everything else a Rig does, such as `dut.rig.status()`.
 
 ## A Value the DUT accepts in several ways
 
-Some DUTs accept the same choice through several switch patterns, for example when one switch doesn't matter for that choice. Each pattern is an **Encoding**. List them one per line, inside an extra pair of square brackets:
+Some DUTs accept the same choice through several switch patterns. Each pattern is an **Encoding**. List them one per line, inside an extra pair of square brackets:
 
 ```python
     mode = field(
@@ -218,6 +227,80 @@ If people call one choice by two names, add the second as an **alias** rather th
 ```
 
 `set("movie")` sets the same switches as `set("cinema")`, and `get()` reads back `"cinema"`. Add `alias` to the import line at the top: `from itch import Profile, alias, field`.
+
+## A switch a Value doesn't care about
+
+Sometimes a Value ignores one of its Field's switches. The Acme Sync, a made-up sync generator, ignores SW5 to SW8 for its SD outputs. Write `X` for such a Channel instead of `1` or `0`:
+
+```python
+from itch import Profile, X, alias, field, group
+
+
+class AcmeSync(Profile):
+    outputs_1_4 = field(
+        channels=[1, 3, 4, 5, 6, 7, 8],
+        values={
+            "ntsc": [0, 0, 0, X, X, X, X],
+            "ntsc_bars": [0, 1, 0, X, X, X, X],
+            "pal": [0, 0, 1, X, X, X, X],
+            "pal_bars": [0, 1, 1, X, X, X, X],
+            "ntsc_black": alias("ntsc"),
+            "pal_black": alias("pal"),
+            "1080i59.94": [1, X, 0, 0, 0, 0, 0],
+            "1080p23.98": [1, X, 0, 0, 0, 1, 0],
+            "720p59.94": [1, X, 0, 1, 0, 0, 0],
+            "1080i50": [
+                [1, X, 1, 0, 0, 0, 0],
+                [1, X, 1, 0, 1, 0, 0],
+            ],
+            "1080psf25": alias("1080i50"),
+        },
+    )
+```
+
+`X` comes from `itch`, like `field`. Write it without quotes.
+
+- `dut.outputs_1_4.set("ntsc")` changes CH1, CH3 and CH4 only. CH5 to CH8 stay as they are.
+- `dut.outputs_1_4.get()` reads `"ntsc"` whatever CH5 to CH8 are.
+- `Encoding.positions` shows `X` for those Channels: `[0, 0, 0, X, X, X, X]`.
+
+One `X` Value saves listing every pattern as its own Encoding. The 16 patterns of CH5 to CH8 would otherwise be 16 Encodings of `"ntsc"`.
+
+itch checks the `X` positions when the Profile loads:
+
+- Each Encoding needs at least one `1` or `0`.
+- Each Channel in `channels` needs a `1` or `0` in at least one Value.
+- No switch positions may match two Encodings. `"sd": [0, X]` and `"hd": [X, 1]` both match `[0, 1]`, so `get()` couldn't tell which one the DUT is in.
+
+## The same setting on other switches
+
+Some DUTs repeat one setting on other switches. On the Acme Sync, SW2 does for Outputs 5 and 6 what SW1 does for Outputs 1 to 4. Make the second Field from the first with `.on()`, instead of copying every Value:
+
+```python
+    outputs_5_6 = outputs_1_4.on(channels=[2, 3, 4, 5, 6, 7, 8])
+```
+
+The new Field has the same Values, aliases and Encodings, on the Channels you list. List them in the same order as the first Field's `channels`: here CH2 takes the place of CH1. In VS Code, `dut.outputs_5_6.set("` lists the same Value names.
+
+Each Field sets only its own Channels. `dut.outputs_5_6.set("pal")` leaves CH1 as it is.
+
+## Set several Fields as one
+
+To set every copy of a setting together, group them. Here `AcmeSync` also has an `audio` Field on CH3:
+
+```python
+    outputs = group(outputs_1_4, outputs_5_6)
+    audio = field(channels=[3], values={"silent": [0], "tone": [1]})
+```
+
+- `dut.outputs.set("1080p23.98")` sets both Fields in one write.
+- `dut.outputs.get()` returns the Value both Fields have. If they differ, it raises `ItchError` that shows each Field's Value: `outputs disagree: outputs_1_4="1080p23.98", outputs_5_6="ntsc_bars".` `dut.outputs.get_encoding()` requires the Fields to agree on both the Value and the Encoding number.
+- `dut.apply(outputs="1080i50", audio="tone")` takes a group like any Field.
+- `print(dut)` shows each Field in the group, not the group itself.
+
+A group's Fields need the same Values, aliases and number of Encodings. Make the second Field with `.on()` and they always do. Where two Fields share a Channel, every Value must set that Channel to the same position, or one Field must leave it as `X`. A group's Encodings list all its Fields' Channels, lowest Channel first.
+
+If a subclass of the Profile replaces a Field of a group, declare the group again in the subclass, so it groups the new Field.
 
 ## Settings that share a switch
 
@@ -274,11 +357,15 @@ itch catches this when the Profile loads (`the Value "720p" is listed twice`). W
 
 ### Keep `values` inside `field(...)`
 
-Write the `values={...}` dict directly inside `field(...)`, as in the template. If you move it into a variable of its own, VS Code no longer knows the Value names, so they stop appearing in the list and typos stop being underlined.
+Write the `values={...}` dict directly inside `field(...)`, as in the template. If you move it into a variable of its own, VS Code no longer knows the Value names, so they stop appearing in the list and typos stop being underlined. To reuse a Field's Values on other Channels, use [`.on()`](#the-same-setting-on-other-switches), which keeps the names.
 
 ### Setting a Value with `=`
 
 Use `dut.mode.set("cinema")`, or `dut.apply(mode="cinema")`. `dut.mode = "cinema"` raises an error that points you to `set()`.
+
+### One Field under two names
+
+`right = left` makes `right` the same Field as `left`, not a new one, and raises `ProfileError` when the Profile loads. Use `right = left.on(channels=[...])` for the same Values on other Channels.
 
 ## Where to keep Profiles
 

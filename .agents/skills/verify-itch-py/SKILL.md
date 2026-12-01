@@ -74,7 +74,7 @@ prove physical contacts, USB discovery, mDNS, Wi-Fi association, persistence
 across power cycles, or DUT behavior. Report these as unverified when relevant.
 This is a simulator run, not a dry-run: commands really change its state.
 Downloads can access GitHub; all Rig traffic uses the owned loopback simulator.
-Only the made-up Profile in `docs/profile_template.py` is used.
+Only the made-up Profiles in `docs/profile_template.py` and `tests/acme_sync.py` are used.
 
 ## Cleanup
 

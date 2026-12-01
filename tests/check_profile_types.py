@@ -8,13 +8,27 @@ must flag: with `reportUnnecessaryTypeIgnoreComment`, Pyright fails if one stops
 
 from typing import Literal, assert_type
 
+from acme_sync import AcmeSync
 from acme_widget import AcmeWidget
 
-from itch import ChannelState, Encoding, Profile, Rig, ch, field
+from itch import ChannelState, Encoding, Profile, Rig, X, ch, field, group
 
 # Value completion offers exactly the names a parameter of this type accepts, aliases included.
 Mode = Literal["cinema", "sport", "night", "movie"]
 Resolution = Literal["720p", "1080p", "4k"]
+Output = Literal[
+    "ntsc",
+    "ntsc_bars",
+    "pal",
+    "pal_bars",
+    "ntsc_black",
+    "pal_black",
+    "1080i59.94",
+    "1080p23.98",
+    "720p59.94",
+    "1080i50",
+    "1080psf25",
+]
 
 
 def script(address: str) -> None:
@@ -47,6 +61,25 @@ def typos_in_a_script(address: str) -> None:
 
 def assigning_a_value(address: str) -> None:
     Rig.connect(address, AcmeWidget).mode = "night"  # pyright: ignore[reportAttributeAccessIssue]
+    Rig.connect(address, AcmeSync).outputs = "ntsc"  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def copies_and_groups_keep_their_values(address: str) -> None:
+    dut = Rig.connect(address, AcmeSync)
+    dut.outputs.set("1080p23.98")
+    dut.outputs_5_6.set("ntsc_bars")
+    dut.apply(outputs="1080i50", audio="tone")
+    assert_type(dut.outputs_5_6.get(), Output)
+    assert_type(dut.outputs.get(), Output)
+    assert_type(dut.outputs.get_encoding(), Encoding[Output])
+    assert_type(dut.outputs.encodings("1080i50"), list[Encoding[Output]])
+    assert_type(dut.outputs.all_encodings()[0].value, Output)
+    for pos in dut.outputs.get_encoding().positions:
+        if pos is not X:
+            assert_type(pos, Literal[0, 1])
+    dut.outputs.set("1080p2398")  # pyright: ignore[reportArgumentType]
+    dut.outputs_5_6.set("night")  # pyright: ignore[reportArgumentType]
+    dut.outputs.encodings("NTSC")  # pyright: ignore[reportArgumentType]
 
 
 def removed_api_names(address: str) -> None:
@@ -67,6 +100,21 @@ class Mistakes(Profile):
     booleans = field(channels=[1, 2], values={"a": [True, False]})  # pyright: ignore[reportArgumentType]
     one_string = field(channels=[1, 2], values={"a": "1 0"})  # pyright: ignore[reportArgumentType]
     unquoted_name = field(channels=[1], values={720: [1]})  # pyright: ignore[reportArgumentType]
+
+
+class DeepMistakes(Profile):
+    """Mistakes with `X`, `.on()` and `group()`. Run, each raises `ProfileError`."""
+
+    left = field(channels=[1, 2], values={"off": [0, 0], "on": [1, X]})
+    right = left.on(channels=[3, 4])
+    audio = field(channels=[5], values={"silent": [0], "tone": [1]})
+    quoted_x = field(channels=[1, 2], values={"a": [1, "X"]})  # pyright: ignore[reportArgumentType]
+    none_x = field(channels=[1, 2], values={"a": [1, None]})  # pyright: ignore[reportArgumentType]
+    one_channel = left.on(channels=3)  # pyright: ignore[reportArgumentType]
+    alone = group(left)  # pyright: ignore[reportCallIssue]
+    other_values = group(left, audio)  # pyright: ignore[reportArgumentType]
+    third_other_values = group(left, right, audio)  # pyright: ignore[reportArgumentType]
+    nested = group(group(left, right), right)  # pyright: ignore[reportArgumentType]
 
 
 def channel_verbs_with_computed_channel_numbers(rig: Rig) -> None:
