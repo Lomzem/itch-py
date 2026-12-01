@@ -6,7 +6,7 @@ Focus on controlling and reading DUT switch configurations within existing QA pr
 
 ## Design priority
 
-The QA engineer's user experience is the top priority. Optimise for one engineer running one script per Rig. Extra user steps or bookkeeping to handle rare multi-client or failure cases need a concrete justification; see the shared [single-engineer decision](https://github.com/Lomzem/itch/blob/main/docs/adr/0004-optimise-for-one-qa-engineer.md).
+The QA engineer's user experience is the top priority. Optimise for one engineer running one script per Rig. Extra user steps or bookkeeping to handle rare multi-client or failure cases need a concrete justification.
 
 Accept additional library implementation complexity when it provides concrete, maintainable improvements to validation, error messages, editor completion or type checking.
 
@@ -15,20 +15,6 @@ Use convenient defaults when intent is unambiguous. Report ambiguity with a conc
 ## Development stage
 
 itch-py is in alpha, with no users yet. Breaking changes are acceptable during alpha. Keep documentation and examples consistent with the current API; revisit compatibility expectations when users begin relying on it.
-
-## Agent skills
-
-### Issue tracker
-
-Issues and specs live as local Markdown files under `.scratch/<feature>/`. Before reading or writing tickets, read `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Use the five default triage roles. Before triaging issues or changing their status, read `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Before exploring the codebase, read `docs/agents/domain.md` for the shared glossary and decisions.
 
 ### Verification
 
