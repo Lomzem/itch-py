@@ -6,14 +6,14 @@ A DUT is the device under test. Each Rig has 16 Channels.
 ## Install
 
 Install Python 3.11 or later. Install Git.
-Use the commands below to install v0.4.0 in a virtual environment.
+Use the commands below to install v0.5.0 in a virtual environment.
 
 Linux and macOS:
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install "itch @ git+https://github.com/Lomzem/itch-py.git@v0.4.0"
+python -m pip install "itch @ git+https://github.com/Lomzem/itch-py.git@v0.5.0"
 ```
 
 Windows Command Prompt:
@@ -21,7 +21,7 @@ Windows Command Prompt:
 ```bat
 py -3 -m venv .venv
 .venv\Scripts\activate.bat
-python -m pip install "itch @ git+https://github.com/Lomzem/itch-py.git@v0.4.0"
+python -m pip install "itch @ git+https://github.com/Lomzem/itch-py.git@v0.5.0"
 ```
 
 Use the same terminal to run `itch` and your Python scripts.
@@ -178,7 +178,7 @@ Each Rig accepts up to four network connections in addition to USB.
 
 ## Try without hardware
 
-Download the [itch v0.3.0 simulator](https://github.com/Lomzem/itch/releases/tag/v0.3.0) for your system.
+Download the [itch v0.3.1 simulator](https://github.com/Lomzem/itch/releases/tag/v0.3.1) for Linux or Windows.
 Open a terminal in the download folder.
 
 Linux:
@@ -210,17 +210,20 @@ Use the matching firmware or simulator release:
 
 | itch-py | Tested itch release |
 | --- | --- |
+| v0.5.0 | v0.3.1 |
 | v0.4.0 | v0.3.0 |
 | v0.3.0 | v0.3.0 |
 | v0.2.0 | v0.3.0 |
 | v0.1.1 | v0.1.1 |
 | v0.1.0 | v0.1.0 |
 
-The next release adds three Profile features.
+v0.5.0 adds `X`, `.on()` and `group()` for Profiles.
 `X` marks a Channel a Value doesn't care about.
 `.on()` copies a Field's Values onto other Channels.
 `group()` sets and reads several Fields with the same Values as one.
 `Encoding.positions` can now contain `X`, so update any script that treats each position as an `int`.
+The tested itch release, v0.3.1, fixes a Wi-Fi watchdog reset loop in the firmware.
+itch v0.3.0 and v0.3.1 both use protocol 3.
 
 v0.4.0 changes Profile positions to numeric lists: use `1` for on and `0` for off.
 `Encoding.positions` also returns numbers. See [Updating an existing Profile](docs/writing-profiles.md#updating-an-existing-profile).
